@@ -1,0 +1,6 @@
+{
+  "name": "Y2mate - Tải Video YouTube",
+  "description": "Công cụ tải video và âm thanh YouTube với nhiều chế độ chất lượng từ thấp đến cao (144p đến 1080p, MP3 96kbps–320kbps) từ nguồn Y2mate.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
