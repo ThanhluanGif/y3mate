@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, Download, Loader2, X, AlertCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Download, ExternalLink, Loader2, X, AlertCircle } from 'lucide-react';
 import type { ConvertResult } from '../utils/youtube';
 
 interface DownloadModalProps {
   isOpen: boolean;
+  videoId: string;
   videoTitle: string;
+  widgetUrl: string;
   requestedLabel: string;
-  status: 'converting' | 'ready' | 'error';
+  status: 'converting' | 'ready' | 'iframe-fallback' | 'error';
   result: ConvertResult | null;
   errorMessage: string | null;
   onClose: () => void;
 }
 
+const FALLBACK_IFRAME_NAME = 'y3mate-fallback-converter-frame';
+
 export function DownloadModal({
   isOpen,
+  videoId,
   videoTitle,
   requestedLabel,
   status,
@@ -23,11 +28,18 @@ export function DownloadModal({
 }: DownloadModalProps) {
   const [isVerifyingFile, setIsVerifyingFile] = useState(false);
   const [downloadVerifyError, setDownloadVerifyError] = useState<string | null>(null);
+  const fallbackFormRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     setIsVerifyingFile(false);
     setDownloadVerifyError(null);
   }, [isOpen, result?.downloadPath]);
+
+  useEffect(() => {
+    if (isOpen && status === 'iframe-fallback' && videoId && fallbackFormRef.current) {
+      fallbackFormRef.current.submit();
+    }
+  }, [isOpen, status, videoId]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -87,7 +99,11 @@ export function DownloadModal({
       aria-modal="true"
       aria-labelledby="download-modal-title"
     >
-      <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white shadow-xl">
+      <div
+        className={`w-full rounded-lg border border-slate-200 bg-white shadow-xl ${
+          status === 'iframe-fallback' ? 'max-w-4xl' : 'max-w-md'
+        }`}
+      >
         <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
           <h3 id="download-modal-title" className="truncate text-base font-semibold text-slate-900">
             {videoTitle}
@@ -102,7 +118,7 @@ export function DownloadModal({
           </button>
         </div>
 
-        <div className="px-5 py-6 text-center">
+        <div className="px-5 py-5 text-center">
           {status === 'converting' && (
             <div className="space-y-4">
               <Loader2 className="mx-auto h-9 w-9 animate-spin text-[#5CB85C]" aria-hidden="true" />
@@ -160,6 +176,42 @@ export function DownloadModal({
                 >
                   Đóng
                 </button>
+              </div>
+            </div>
+          )}
+
+          {status === 'iframe-fallback' && (
+            <div className="space-y-3 text-left">
+              <div className="flex items-start justify-between gap-4 text-xs text-slate-600">
+                <span>
+                  Chế độ chuyển đổi trực tiếp cho mức <strong className="text-slate-900">{requestedLabel}</strong> (đã chặn quảng cáo popup). Cuộn xuống khung dưới để nhấn tải tệp.
+                </span>
+                <a
+                  href="https://v1.y2mate.com.se/convert/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#C10841] hover:underline font-medium whitespace-nowrap shrink-0"
+                >
+                  <span>Mở trang nguồn</span>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              </div>
+              <form
+                ref={fallbackFormRef}
+                action="https://v1.y2mate.com.se/convert/"
+                method="POST"
+                target={FALLBACK_IFRAME_NAME}
+                className="hidden"
+              >
+                <input type="hidden" name="videoId" value={videoId} />
+              </form>
+              <div className="overflow-hidden rounded border border-slate-200 bg-white">
+                <iframe
+                  name={FALLBACK_IFRAME_NAME}
+                  title={`Trình tải Y2mate cho ${videoTitle}`}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
+                  className="h-[min(70vh,580px)] w-full border-0"
+                />
               </div>
             </div>
           )}

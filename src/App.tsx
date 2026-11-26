@@ -5,6 +5,7 @@ import { Header } from './components/Header';
 import { SearchBar } from './components/SearchBar';
 import { VideoResultPanel } from './components/VideoResultPanel';
 import {
+  buildQualityCatalog,
   extractYouTubeId,
   type ConvertResult,
   type DownloadHistoryItem,
@@ -13,6 +14,60 @@ import {
   type VideoCodec,
   type VideoMetadata,
 } from './utils/youtube';
+
+async function inspectVideoClientFallback(videoId: string): Promise<VideoMetadata> {
+  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+  const fallbackThumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  const { videoPresets, audioPresets } = buildQualityCatalog();
+
+  let title = `YouTube Video (${videoId})`;
+  let author = 'YouTube';
+  let authorUrl: string | undefined;
+  let thumbnailUrl = fallbackThumb;
+
+  const endpoints = [
+    `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`,
+    `https://noembed.com/embed?url=${encodeURIComponent(watchUrl)}`,
+  ];
+
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) {
+        continue;
+      }
+      const oembed = (await res.json()) as {
+        title?: string;
+        author_name?: string;
+        author_url?: string;
+        thumbnail_url?: string;
+        error?: string;
+      };
+      if (oembed.error || !oembed.title) {
+        continue;
+      }
+      title = oembed.title;
+      author = oembed.author_name || 'YouTube Creator';
+      authorUrl = oembed.author_url;
+      thumbnailUrl = oembed.thumbnail_url || fallbackThumb;
+      break;
+    } catch {
+      // Try next metadata provider
+    }
+  }
+
+  return {
+    videoId,
+    title,
+    author,
+    authorUrl,
+    thumbnailUrl,
+    sourceUrl: 'https://v1.y2mate.com.se/convert/',
+    y2mateWidgetUrl: `https://frame.y2meta-uk.com/wwvindex.php?videoId=${encodeURIComponent(videoId)}`,
+    videoPresets,
+    audioPresets,
+  };
+}
 
 const DEFAULT_DEMO_URL = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 
@@ -25,7 +80,7 @@ export default function App() {
 
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalStatus, setModalStatus] = useState<'converting' | 'ready' | 'error'>('converting');
+  const [modalStatus, setModalStatus] = useState<'converting' | 'ready' | 'iframe-fallback' | 'error'>('converting');
   const [requestedLabel, setRequestedLabel] = useState('');
   const [convertResult, setConvertResult] = useState<ConvertResult | null>(null);
   const [convertError, setConvertError] = useState<string | null>(null);
@@ -64,13 +119,18 @@ export default function App() {
       }
 
       if (!data) {
-        if (response.status === 404 || response.status === 405 || rawText.trimStart().startsWith('<')) {
-          setInspectError(
-            `Không tìm thấy máy chủ API (/api/inspect, HTTP ${response.status}). Khi deploy cần chạy đầy đủ server Node.js (npm run build && npm start).`,
-          );
-        } else {
-          setInspectError(`Máy chủ phản hồi không hợp lệ (HTTP ${response.status}). Vui lòng thử lại.`);
+        if (
+          response.status === 404 ||
+          response.status === 405 ||
+          response.status === 501 ||
+          rawText.trimStart().startsWith('<') ||
+          rawText.trim() === ''
+        ) {
+          const fallbackMeta = await inspectVideoClientFallback(parsedId);
+          setVideo(fallbackMeta);
+          return;
         }
+        setInspectError(`Máy chủ phản hồi không hợp lệ (HTTP ${response.status}). Vui lòng thử lại.`);
         setVideo(null);
         return;
       }
@@ -85,10 +145,11 @@ export default function App() {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'TimeoutError') {
         setInspectError('Quá thời gian phản hồi từ máy chủ. Vui lòng thử lại.');
+        setVideo(null);
       } else {
-        setInspectError('Không thể kết nối tới máy chủ API. Hãy kiểm tra dịch vụ backend đang chạy.');
+        const fallbackMeta = await inspectVideoClientFallback(parsedId);
+        setVideo(fallbackMeta);
       }
-      setVideo(null);
     } finally {
       setIsInspecting(false);
     }
@@ -177,12 +238,18 @@ export default function App() {
       }
 
       if (!data) {
+        if (
+          response.status === 404 ||
+          response.status === 405 ||
+          response.status === 501 ||
+          rawText.trimStart().startsWith('<') ||
+          rawText.trim() === ''
+        ) {
+          setModalStatus('iframe-fallback');
+          return;
+        }
         setModalStatus('error');
-        setConvertError(
-          response.status === 404 || response.status === 405
-            ? `Không tìm thấy API chuyển đổi (HTTP ${response.status}). Cần chạy backend Node.js khi deploy.`
-            : `Máy chủ chuyển đổi phản hồi không hợp lệ (HTTP ${response.status}).`,
-        );
+        setConvertError(`Máy chủ chuyển đổi phản hồi không hợp lệ (HTTP ${response.status}).`);
         return;
       }
 
@@ -209,11 +276,14 @@ export default function App() {
         ...prev.slice(0, 9),
       ]);
     } catch (err) {
-      setModalStatus('error');
       if (err instanceof DOMException && err.name === 'TimeoutError') {
+        setModalStatus('error');
         setConvertError('Quá trình chuyển đổi mất quá lâu. Vui lòng thử chất lượng thấp hơn hoặc thử lại.');
+      } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setModalStatus('error');
+        setConvertError('Thiết bị đang ngoại tuyến. Vui lòng kiểm tra kết nối mạng và thử lại.');
       } else {
-        setConvertError('Mất kết nối tới máy chủ trong khi chuyển đổi. Vui lòng thử lại.');
+        setModalStatus('iframe-fallback');
       }
     } finally {
       setConvertingId(null);
@@ -297,7 +367,9 @@ export default function App() {
 
       <DownloadModal
         isOpen={modalOpen}
+        videoId={video?.videoId || ''}
         videoTitle={video?.title || 'Tải video YouTube'}
+        widgetUrl={video?.y2mateWidgetUrl || ''}
         requestedLabel={requestedLabel}
         status={modalStatus}
         result={convertResult}
