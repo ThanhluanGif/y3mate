@@ -90,7 +90,7 @@ test('sanitizeDownloadFilename removes unsafe path characters and preserves exte
   assert.equal(sanitizeDownloadFilename('', 'mp3'), 'youtube-video.mp3');
 });
 
-test('isAllowedUpstreamDownloadUrl only allows trusted y2mate tunnel hosts over https', () => {
+test('isAllowedUpstreamDownloadUrl only allows trusted media tunnel hosts over https', () => {
   assert.equal(isAllowedUpstreamDownloadUrl('https://dl08.yt-dl.click/tunnel?id=abc'), true);
   assert.equal(isAllowedUpstreamDownloadUrl('https://conv.mp3youtube.cc/download/jNQXAC9IVRw'), true);
   assert.equal(isAllowedUpstreamDownloadUrl('http://dl08.yt-dl.click/tunnel?id=abc'), false);

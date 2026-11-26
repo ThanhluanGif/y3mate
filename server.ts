@@ -24,10 +24,9 @@ const PORT = Number(process.env.PORT || 3000);
 const TOKEN_SECRET = process.env.DOWNLOAD_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-const Y2MATE_CONVERT_URL = 'https://v1.y2mate.com.se/convert/';
-const Y2MATE_FRAME_ORIGIN = 'https://frame.y2meta-uk.com';
-const Y2MATE_FRAME_REFERER = 'https://frame.y2meta-uk.com/';
-const CNV_BASE_URL = 'https://cnv.cx';
+const WORKER_ORIGIN = 'https://frame.y2meta-uk.com';
+const WORKER_REFERER = 'https://frame.y2meta-uk.com/';
+const WORKER_API_BASE = 'https://cnv.cx';
 
 interface DownloadTokenPayload {
   url: string;
@@ -83,30 +82,6 @@ function verifySignedToken(rawToken: string): DownloadTokenPayload | null {
     return parsed;
   } catch {
     return null;
-  }
-}
-
-async function fetchY2mateWidgetSource(videoId: string): Promise<string> {
-  const fallback = `${Y2MATE_FRAME_ORIGIN}/wwvindex.php?videoId=${encodeURIComponent(videoId)}`;
-  try {
-    const res = await fetch(Y2MATE_CONVERT_URL, {
-      method: 'POST',
-      headers: {
-        'User-Agent': USER_AGENT,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Referer: 'https://v1.y2mate.com.se/searchs/',
-      },
-      body: new URLSearchParams({ videoId }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) {
-      return fallback;
-    }
-    const html = await res.text();
-    const match = html.match(/src="(https:\/\/frame\.y2meta-uk\.com\/wwvindex\.php\?videoId=[^"]+)"/i);
-    return match ? match[1] : fallback;
-  } catch {
-    return fallback;
   }
 }
 
@@ -166,35 +141,35 @@ async function requestUpstreamConversion(params: Required<ConvertRequest>): Prom
   filename: string;
 }> {
   const keyRes = await fetch(
-    `${CNV_BASE_URL}/v2/sanity/key?id=${encodeURIComponent(params.videoId)}`,
+    `${WORKER_API_BASE}/v2/sanity/key?id=${encodeURIComponent(params.videoId)}`,
     {
       method: 'GET',
       headers: {
         'User-Agent': USER_AGENT,
-        Origin: Y2MATE_FRAME_ORIGIN,
-        Referer: Y2MATE_FRAME_REFERER,
+        Origin: WORKER_ORIGIN,
+        Referer: WORKER_REFERER,
       },
       signal: AbortSignal.timeout(10000),
     },
   );
 
   if (!keyRes.ok) {
-    throw new Error('Máy chủ nguồn Y2mate tạm thời không phản hồi khóa xác thực.');
+    throw new Error('Máy chủ chuyển đổi tạm thời không phản hồi khóa xác thực.');
   }
 
   const keyJson = (await keyRes.json()) as { key?: string };
   if (!keyJson.key) {
-    throw new Error('Không nhận được khóa chuyển đổi từ nguồn Y2mate.');
+    throw new Error('Không nhận được khóa xác thực từ máy chủ chuyển đổi.');
   }
 
-  const convRes = await fetch(`${CNV_BASE_URL}/v2/converter`, {
+  const convRes = await fetch(`${WORKER_API_BASE}/v2/converter`, {
     method: 'POST',
     headers: {
       'User-Agent': USER_AGENT,
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: '*/*',
-      Origin: Y2MATE_FRAME_ORIGIN,
-      Referer: Y2MATE_FRAME_REFERER,
+      Origin: WORKER_ORIGIN,
+      Referer: WORKER_REFERER,
       key: keyJson.key,
     },
     body: new URLSearchParams({
@@ -258,7 +233,7 @@ async function openValidatedUpstreamStream(
       method: 'GET',
       headers: {
         'User-Agent': USER_AGENT,
-        Referer: Y2MATE_FRAME_REFERER,
+        Referer: WORKER_REFERER,
       },
       signal: abortController.signal,
     });
@@ -324,10 +299,7 @@ async function startServer(): Promise<void> {
     }
 
     try {
-      const [oembed, widgetUrl] = await Promise.all([
-        fetchYouTubeOembed(videoId),
-        fetchY2mateWidgetSource(videoId),
-      ]);
+      const oembed = await fetchYouTubeOembed(videoId);
       const { videoPresets, audioPresets } = buildQualityCatalog();
 
       res.json({
@@ -336,8 +308,6 @@ async function startServer(): Promise<void> {
         author: oembed.author,
         authorUrl: oembed.authorUrl,
         thumbnailUrl: oembed.thumbnailUrl,
-        sourceUrl: Y2MATE_CONVERT_URL,
-        y2mateWidgetUrl: widgetUrl,
         videoPresets,
         audioPresets,
       });
@@ -385,7 +355,7 @@ async function startServer(): Promise<void> {
       });
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'Lỗi kết nối tới dịch vụ chuyển đổi Y2mate.';
+        err instanceof Error ? err.message : 'Lỗi kết nối tới máy chủ xử lý đa phương tiện.';
       res.status(502).json({ error: message });
     }
   });
@@ -416,7 +386,7 @@ async function startServer(): Promise<void> {
         const msg =
           retryErr instanceof Error
             ? retryErr.message
-            : 'Không thể tải tệp hợp lệ từ nguồn Y2mate. Vui lòng thử lại.';
+            : 'Không thể tải tệp hợp lệ từ máy chủ xử lý. Vui lòng thử lại.';
         res.status(502).json({ error: msg });
         return;
       }

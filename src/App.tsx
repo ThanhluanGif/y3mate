@@ -62,8 +62,6 @@ async function inspectVideoClientFallback(videoId: string): Promise<VideoMetadat
     author,
     authorUrl,
     thumbnailUrl,
-    sourceUrl: 'https://v1.y2mate.com.se/convert/',
-    y2mateWidgetUrl: `https://frame.y2meta-uk.com/wwvindex.php?videoId=${encodeURIComponent(videoId)}`,
     videoPresets,
     audioPresets,
   };
@@ -80,7 +78,7 @@ export default function App() {
 
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalStatus, setModalStatus] = useState<'converting' | 'ready' | 'iframe-fallback' | 'error'>('converting');
+  const [modalStatus, setModalStatus] = useState<'converting' | 'ready' | 'error'>('converting');
   const [requestedLabel, setRequestedLabel] = useState('');
   const [convertResult, setConvertResult] = useState<ConvertResult | null>(null);
   const [convertError, setConvertError] = useState<string | null>(null);
@@ -238,6 +236,7 @@ export default function App() {
       }
 
       if (!data) {
+        setModalStatus('error');
         if (
           response.status === 404 ||
           response.status === 405 ||
@@ -245,11 +244,12 @@ export default function App() {
           rawText.trimStart().startsWith('<') ||
           rawText.trim() === ''
         ) {
-          setModalStatus('iframe-fallback');
-          return;
+          setConvertError(
+            `Không tìm thấy dịch vụ chuyển đổi phía máy chủ (HTTP ${response.status}). Khi triển khai cần chạy máy chủ Node.js (npm run build && npm start) để xử lý và truyền luồng video trực tiếp.`,
+          );
+        } else {
+          setConvertError(`Máy chủ chuyển đổi phản hồi không hợp lệ (HTTP ${response.status}).`);
         }
-        setModalStatus('error');
-        setConvertError(`Máy chủ chuyển đổi phản hồi không hợp lệ (HTTP ${response.status}).`);
         return;
       }
 
@@ -276,14 +276,13 @@ export default function App() {
         ...prev.slice(0, 9),
       ]);
     } catch (err) {
+      setModalStatus('error');
       if (err instanceof DOMException && err.name === 'TimeoutError') {
-        setModalStatus('error');
         setConvertError('Quá trình chuyển đổi mất quá lâu. Vui lòng thử chất lượng thấp hơn hoặc thử lại.');
       } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setModalStatus('error');
         setConvertError('Thiết bị đang ngoại tuyến. Vui lòng kiểm tra kết nối mạng và thử lại.');
       } else {
-        setModalStatus('iframe-fallback');
+        setConvertError('Mất kết nối tới máy chủ xử lý trong khi chuyển đổi. Vui lòng thử lại.');
       }
     } finally {
       setConvertingId(null);
@@ -343,17 +342,7 @@ export default function App() {
 
       <footer className="border-t border-slate-200 bg-slate-50/60">
         <div className="mx-auto flex max-w-[1060px] flex-col sm:flex-row items-center justify-between gap-4 px-6 py-6 text-xs text-slate-500">
-          <p>
-            Y3mate Downloader · Nguồn dữ liệu từ{' '}
-            <a
-              href="https://v1.y2mate.com.se/convert/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-slate-700 hover:text-[#C10841] underline underline-offset-2"
-            >
-              v1.y2mate.com.se/convert
-            </a>
-          </p>
+          <p>Y3mate Downloader · Công cụ tải video &amp; âm thanh YouTube đa chất lượng</p>
           <div className="flex items-center gap-6">
             <a href="#quality-tiers" className="hover:text-slate-900 transition-colors">
               Chất lượng hỗ trợ
@@ -367,9 +356,7 @@ export default function App() {
 
       <DownloadModal
         isOpen={modalOpen}
-        videoId={video?.videoId || ''}
         videoTitle={video?.title || 'Tải video YouTube'}
-        widgetUrl={video?.y2mateWidgetUrl || ''}
         requestedLabel={requestedLabel}
         status={modalStatus}
         result={convertResult}

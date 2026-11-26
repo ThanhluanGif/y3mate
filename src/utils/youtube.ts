@@ -22,8 +22,6 @@ export interface VideoMetadata {
   author: string;
   authorUrl?: string;
   thumbnailUrl: string;
-  sourceUrl: string;
-  y2mateWidgetUrl: string;
   videoPresets: QualityPreset[];
   audioPresets: QualityPreset[];
 }

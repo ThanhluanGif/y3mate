@@ -148,8 +148,6 @@ export function VideoResultPanel({
             <span>{video.author}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono">ID: {video.videoId}</span>
-            <span aria-hidden="true">·</span>
-            <span>Nguồn: Y2mate</span>
           </div>
 
           <div className="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-500 space-y-1">

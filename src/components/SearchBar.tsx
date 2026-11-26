@@ -34,15 +34,7 @@ export function SearchBar({
         Y3mate - Tải Video YouTube
       </h1>
       <p className="mt-2.5 text-sm sm:text-base text-slate-500">
-        Tải video MP4 từ chất lượng thấp (144p, 240p) đến cao (720p, 1080p) hoặc âm thanh MP3 từ nguồn{' '}
-        <a
-          href="https://v1.y2mate.com.se/convert/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[#C10841] hover:underline font-medium"
-        >
-          v1.y2mate.com.se
-        </a>
+        Tải video MP4 từ chất lượng thấp (144p, 240p) đến cao (720p, 1080p) hoặc âm thanh MP3 (96kbps – 320kbps) trực tiếp, không quảng cáo.
       </p>
 
       <form onSubmit={handleFormSubmit} className="mt-7" noValidate>
