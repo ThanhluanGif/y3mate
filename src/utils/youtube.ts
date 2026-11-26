@@ -344,3 +344,88 @@ export function isAllowedUpstreamDownloadUrl(rawUrl: string): boolean {
     return false;
   }
 }
+
+export type DetectedContainer =
+  | { kind: 'mp4'; ext: 'mp4'; mime: 'video/mp4' }
+  | { kind: 'webm'; ext: 'webm'; mime: 'video/webm' }
+  | { kind: 'mp3'; ext: 'mp3'; mime: 'audio/mpeg' }
+  | { kind: 'html'; ext: null; mime: 'text/html' }
+  | { kind: 'json'; ext: null; mime: 'application/json' }
+  | { kind: 'unknown'; ext: null; mime: 'application/octet-stream' };
+
+export function detectContainerFromMagicBytes(bytes: Uint8Array): DetectedContainer {
+  if (!bytes || bytes.length === 0) {
+    return { kind: 'unknown', ext: null, mime: 'application/octet-stream' };
+  }
+
+  // Check ISO BMFF / MP4 ('ftyp' at byte offset 4..7)
+  if (
+    bytes.length >= 8 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return { kind: 'mp4', ext: 'mp4', mime: 'video/mp4' };
+  }
+
+  // Check Matroska / WebM EBML header (1A 45 DF A3)
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return { kind: 'webm', ext: 'webm', mime: 'video/webm' };
+  }
+
+  // Check MP3 ID3v2 header ('ID3') or MPEG ADTS/frame sync (0xFF 0xE0+)
+  if (
+    (bytes.length >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+    (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
+  ) {
+    return { kind: 'mp3', ext: 'mp3', mime: 'audio/mpeg' };
+  }
+
+  // Check text/HTML or JSON error payloads
+  const headText = new TextDecoder('utf-8', { fatal: false })
+    .decode(bytes.subarray(0, Math.min(bytes.length, 128)))
+    .trimStart()
+    .toLowerCase();
+
+  if (headText.startsWith('<!doctype') || headText.startsWith('<html') || headText.startsWith('<head')) {
+    return { kind: 'html', ext: null, mime: 'text/html' };
+  }
+
+  if (headText.startsWith('{') || headText.startsWith('[')) {
+    return { kind: 'json', ext: null, mime: 'application/json' };
+  }
+
+  return { kind: 'unknown', ext: null, mime: 'application/octet-stream' };
+}
+
+export function replaceFileExtension(filename: string, ext: 'mp4' | 'webm' | 'mp3'): string {
+  const base = filename.replace(/\.(mp4|webm|mp3|m4a)$/i, '').trim() || 'y3mate-media';
+  return `${base}.${ext}`;
+}
+
+export function toAsciiFilenameFallback(filename: string): string {
+  const normalized = filename
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7e]/g, '')
+    .replace(/["\\/;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return normalized || 'y3mate-download.mp4';
+}
+
+export function buildContentDispositionHeader(filename: string): string {
+  const asciiFallback = toAsciiFilenameFallback(filename);
+  const utf8Encoded = encodeURIComponent(filename);
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+}

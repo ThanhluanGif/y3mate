@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Download, Loader2, X, AlertCircle } from 'lucide-react';
 import type { ConvertResult } from '../utils/youtube';
 
@@ -21,6 +21,14 @@ export function DownloadModal({
   errorMessage,
   onClose,
 }: DownloadModalProps) {
+  const [isVerifyingFile, setIsVerifyingFile] = useState(false);
+  const [downloadVerifyError, setDownloadVerifyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsVerifyingFile(false);
+    setDownloadVerifyError(null);
+  }, [isOpen, result?.downloadPath]);
+
   useEffect(() => {
     if (!isOpen) {
       return;
@@ -37,6 +45,40 @@ export function DownloadModal({
   if (!isOpen) {
     return null;
   }
+
+  const handleVerifiedDownload = async () => {
+    if (!result || isVerifyingFile) {
+      return;
+    }
+
+    setDownloadVerifyError(null);
+    setIsVerifyingFile(true);
+
+    try {
+      const headRes = await fetch(result.downloadPath, { method: 'HEAD' });
+      if (!headRes.ok) {
+        setDownloadVerifyError('Liên kết tải tệp tạm thời bị gián đoạn hoặc hết hạn. Vui lòng thử chuyển đổi lại.');
+        return;
+      }
+
+      const contentType = (headRes.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html') || contentType.includes('application/json')) {
+        setDownloadVerifyError('Máy chủ nguồn chưa trả về dữ liệu video hợp lệ. Vui lòng thử chất lượng khác.');
+        return;
+      }
+
+      const anchor = document.createElement('a');
+      anchor.href = result.downloadPath;
+      anchor.download = result.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      setDownloadVerifyError('Không thể kiểm tra tệp tải về. Vui lòng thử lại.');
+    } finally {
+      setIsVerifyingFile(false);
+    }
+  };
 
   return (
     <div
@@ -69,7 +111,7 @@ export function DownloadModal({
                   Đang chuẩn bị tệp {requestedLabel}...
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Đang lấy liên kết tải trực tiếp từ máy chủ chuyển đổi Y2mate.
+                  Đang xác thực dữ liệu đa phương tiện từ máy chủ chuyển đổi.
                 </p>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
@@ -82,18 +124,35 @@ export function DownloadModal({
             <div className="space-y-4">
               <CheckCircle2 className="mx-auto h-10 w-10 text-[#5CB85C]" aria-hidden="true" />
               <div>
-                <p className="text-sm font-semibold text-slate-900">Tệp đã sẵn sàng để tải về</p>
+                <p className="text-sm font-semibold text-slate-900">Tệp đã được kiểm tra và sẵn sàng</p>
                 <p className="mt-1 break-all text-xs text-slate-600 font-mono">{result.filename}</p>
               </div>
+
+              {downloadVerifyError && (
+                <div role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  {downloadVerifyError}
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
-                <a
-                  href={result.downloadPath}
-                  download={result.filename}
-                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded bg-[#5CB85C] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#449D44] transition-colors whitespace-nowrap shrink-0"
+                <button
+                  type="button"
+                  disabled={isVerifyingFile}
+                  onClick={() => void handleVerifiedDownload()}
+                  className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded bg-[#5CB85C] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#449D44] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>Tải file về ngay</span>
-                </a>
+                  {isVerifyingFile ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <span>Đang khởi tạo tải...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>Tải file về ngay</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={onClose}

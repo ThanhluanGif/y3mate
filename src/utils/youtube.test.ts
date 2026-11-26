@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildContentDispositionHeader,
   buildQualityCatalog,
+  detectContainerFromMagicBytes,
   extractYouTubeId,
   filterPresetsByTier,
   isAllowedUpstreamDownloadUrl,
+  replaceFileExtension,
   sanitizeDownloadFilename,
   validateConvertPayload,
 } from './youtube';
@@ -93,4 +96,27 @@ test('isAllowedUpstreamDownloadUrl only allows trusted y2mate tunnel hosts over 
   assert.equal(isAllowedUpstreamDownloadUrl('http://dl08.yt-dl.click/tunnel?id=abc'), false);
   assert.equal(isAllowedUpstreamDownloadUrl('http://127.0.0.1:3000/secret'), false);
   assert.equal(isAllowedUpstreamDownloadUrl('https://evil.example.com/file.mp4'), false);
+});
+
+test('detectContainerFromMagicBytes distinguishes MP4, WebM, MP3, HTML, and JSON', () => {
+  const mp4Bytes = Uint8Array.from([0x00, 0x00, 0x00, 0x24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  assert.equal(detectContainerFromMagicBytes(mp4Bytes).kind, 'mp4');
+
+  const webmBytes = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42]);
+  assert.equal(detectContainerFromMagicBytes(webmBytes).kind, 'webm');
+
+  const mp3Bytes = Uint8Array.from([0x49, 0x44, 0x33, 0x04, 0x00]);
+  assert.equal(detectContainerFromMagicBytes(mp3Bytes).kind, 'mp3');
+
+  const htmlBytes = new TextEncoder().encode('<!DOCTYPE html><html><body>403</body></html>');
+  assert.equal(detectContainerFromMagicBytes(htmlBytes).kind, 'html');
+
+  const jsonBytes = new TextEncoder().encode('{"error":true}');
+  assert.equal(detectContainerFromMagicBytes(jsonBytes).kind, 'json');
+});
+
+test('replaceFileExtension and buildContentDispositionHeader preserve ASCII fallback and UTF-8', () => {
+  assert.equal(replaceFileExtension('Video demo (vp9).mp4', 'webm'), 'Video demo (vp9).webm');
+  const header = buildContentDispositionHeader('Nhạc Đêm Khuya (360p).mp4');
+  assert.match(header, /^attachment; filename="Nhac Dem Khuya \(360p\)\.mp4"; filename\*=UTF-8''/);
 });

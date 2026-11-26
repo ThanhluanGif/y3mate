@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import type { DownloadHistoryItem } from '../utils/youtube';
 
@@ -7,6 +8,31 @@ interface GuideSectionProps {
 }
 
 export function GuideSection({ history, onClearHistory }: GuideSectionProps) {
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const handleHistoryDownload = async (item: DownloadHistoryItem) => {
+    setHistoryError(null);
+    setBusyId(item.id);
+    try {
+      const headRes = await fetch(item.downloadPath, { method: 'HEAD' });
+      if (!headRes.ok) {
+        setHistoryError(`Liên kết tải cho "${item.filename}" đã hết hạn. Vui lòng chuyển đổi lại.`);
+        return;
+      }
+      const anchor = document.createElement('a');
+      anchor.href = item.downloadPath;
+      anchor.download = item.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      setHistoryError('Không thể tải lại tệp. Vui lòng thử chuyển đổi lại.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-[920px] space-y-12 pt-12 pb-16">
       {history.length > 0 && (
@@ -22,6 +48,11 @@ export function GuideSection({ history, onClearHistory }: GuideSectionProps) {
               <span>Xóa danh sách</span>
             </button>
           </div>
+          {historyError && (
+            <div role="alert" className="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {historyError}
+            </div>
+          )}
           <div className="overflow-x-auto rounded border border-slate-200 bg-white">
             <table className="w-full border-collapse text-left">
               <thead>
@@ -39,14 +70,15 @@ export function GuideSection({ history, onClearHistory }: GuideSectionProps) {
                       {item.format.toUpperCase()} · {item.quality}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <a
-                        href={item.downloadPath}
-                        download={item.filename}
-                        className="inline-flex items-center gap-1.5 rounded bg-[#5CB85C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#449D44] transition-colors"
+                      <button
+                        type="button"
+                        disabled={busyId === item.id}
+                        onClick={() => void handleHistoryDownload(item)}
+                        className="inline-flex items-center gap-1.5 rounded bg-[#5CB85C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#449D44] disabled:opacity-60 transition-colors cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Tải về</span>
-                      </a>
+                        <span>{busyId === item.id ? 'Đang tải...' : 'Tải về'}</span>
+                      </button>
                     </td>
                   </tr>
                 ))}
