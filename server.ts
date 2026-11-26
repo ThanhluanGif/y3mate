@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express from 'express';
-import type { Request, Response } from 'express';
-import { createServer as createViteServer } from 'vite';
+import type { NextFunction, Request, Response } from 'express';
 import {
   buildContentDispositionHeader,
   buildQualityCatalog,
@@ -117,28 +117,47 @@ async function fetchYouTubeOembed(videoId: string): Promise<{
   thumbnailUrl: string;
 }> {
   const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
-  const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`;
-  const res = await fetch(oembedUrl, {
-    headers: { 'User-Agent': USER_AGENT },
-    signal: AbortSignal.timeout(8000),
-  });
+  const fallbackThumb = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
-  if (!res.ok) {
-    throw new Error(`Video không tồn tại hoặc không công khai (HTTP ${res.status}).`);
+  const sources = [
+    `https://www.youtube.com/oembed?url=${encodeURIComponent(watchUrl)}&format=json`,
+    `https://noembed.com/embed?url=${encodeURIComponent(watchUrl)}`,
+  ];
+
+  for (const endpoint of sources) {
+    try {
+      const res = await fetch(endpoint, {
+        headers: { 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!res.ok) {
+        continue;
+      }
+      const data = (await res.json()) as {
+        title?: string;
+        author_name?: string;
+        author_url?: string;
+        thumbnail_url?: string;
+        error?: string;
+      };
+      if (data.error || !data.title) {
+        continue;
+      }
+      return {
+        title: data.title,
+        author: data.author_name || 'YouTube Creator',
+        authorUrl: data.author_url,
+        thumbnailUrl: data.thumbnail_url || fallbackThumb,
+      };
+    } catch {
+      // Try next metadata source
+    }
   }
 
-  const data = (await res.json()) as {
-    title?: string;
-    author_name?: string;
-    author_url?: string;
-    thumbnail_url?: string;
-  };
-
   return {
-    title: data.title || `YouTube Video (${videoId})`,
-    author: data.author_name || 'YouTube Creator',
-    authorUrl: data.author_url,
-    thumbnailUrl: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    title: `YouTube Video (${videoId})`,
+    author: 'YouTube',
+    thumbnailUrl: fallbackThumb,
   };
 }
 
@@ -468,14 +487,34 @@ async function startServer(): Promise<void> {
     void handleDownload(req, res, false);
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true });
+  });
+
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint không tồn tại.' });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message = err instanceof Error ? err.message : 'Lỗi nội bộ máy chủ.';
+    if (!res.headersSent) {
+      res.status(500).json({ error: message });
+    }
+  });
+
+  const distPath = path.resolve(process.cwd(), 'dist');
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.npm_lifecycle_event === 'start' && fs.existsSync(distPath));
+
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));

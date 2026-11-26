@@ -52,18 +52,42 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: trimmed }),
+        signal: AbortSignal.timeout(25000),
       });
 
-      const data = (await response.json()) as VideoMetadata & { error?: string };
+      const rawText = await response.text();
+      let data: (VideoMetadata & { error?: string }) | null = null;
+      try {
+        data = JSON.parse(rawText) as VideoMetadata & { error?: string };
+      } catch {
+        data = null;
+      }
+
+      if (!data) {
+        if (response.status === 404 || response.status === 405 || rawText.trimStart().startsWith('<')) {
+          setInspectError(
+            `Không tìm thấy máy chủ API (/api/inspect, HTTP ${response.status}). Khi deploy cần chạy đầy đủ server Node.js (npm run build && npm start).`,
+          );
+        } else {
+          setInspectError(`Máy chủ phản hồi không hợp lệ (HTTP ${response.status}). Vui lòng thử lại.`);
+        }
+        setVideo(null);
+        return;
+      }
+
       if (!response.ok || data.error) {
-        setInspectError(data.error || 'Không thể lấy thông tin video từ nguồn Y2mate.');
+        setInspectError(data.error || `Không thể lấy thông tin video (HTTP ${response.status}).`);
         setVideo(null);
         return;
       }
 
       setVideo(data);
-    } catch {
-      setInspectError('Lỗi kết nối tới máy chủ. Vui lòng thử lại.');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'TimeoutError') {
+        setInspectError('Quá thời gian phản hồi từ máy chủ. Vui lòng thử lại.');
+      } else {
+        setInspectError('Không thể kết nối tới máy chủ API. Hãy kiểm tra dịch vụ backend đang chạy.');
+      }
       setVideo(null);
     } finally {
       setIsInspecting(false);
@@ -141,9 +165,27 @@ export default function App() {
           vCodec: params.vCodec,
           filenameStyle: params.filenameStyle,
         }),
+        signal: AbortSignal.timeout(45000),
       });
 
-      const data = (await response.json()) as ConvertResult & { error?: string };
+      const rawText = await response.text();
+      let data: (ConvertResult & { error?: string }) | null = null;
+      try {
+        data = JSON.parse(rawText) as ConvertResult & { error?: string };
+      } catch {
+        data = null;
+      }
+
+      if (!data) {
+        setModalStatus('error');
+        setConvertError(
+          response.status === 404 || response.status === 405
+            ? `Không tìm thấy API chuyển đổi (HTTP ${response.status}). Cần chạy backend Node.js khi deploy.`
+            : `Máy chủ chuyển đổi phản hồi không hợp lệ (HTTP ${response.status}).`,
+        );
+        return;
+      }
+
       if (!response.ok || data.error || !data.downloadPath) {
         setModalStatus('error');
         setConvertError(data.error || 'Chuyển đổi thất bại. Vui lòng thử mức chất lượng khác.');
@@ -166,9 +208,13 @@ export default function App() {
         },
         ...prev.slice(0, 9),
       ]);
-    } catch {
+    } catch (err) {
       setModalStatus('error');
-      setConvertError('Mất kết nối trong khi chuyển đổi. Vui lòng thử lại.');
+      if (err instanceof DOMException && err.name === 'TimeoutError') {
+        setConvertError('Quá trình chuyển đổi mất quá lâu. Vui lòng thử chất lượng thấp hơn hoặc thử lại.');
+      } else {
+        setConvertError('Mất kết nối tới máy chủ trong khi chuyển đổi. Vui lòng thử lại.');
+      }
     } finally {
       setConvertingId(null);
     }
